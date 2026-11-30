@@ -15,7 +15,7 @@ let GROUPS = []; // [{ id, title, kind: "series"|"game", items }]
 const TYPE_LABELS = new Map();
 let TYPE_ORDER = [];
 const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const vgReady = fetch("data/vgm.json")
+const vgReady = fetch("data/vgm.json?v=20261130c")
   .then((r) => (r.ok ? r.json() : Promise.reject()))
   .then((d) => {
     const all = [];
