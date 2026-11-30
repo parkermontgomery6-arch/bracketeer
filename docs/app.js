@@ -15,7 +15,7 @@ let GROUPS = []; // [{ id, title, kind: "series"|"game", items }]
 const TYPE_LABELS = new Map();
 let TYPE_ORDER = [];
 const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const DATA_V = "20261130h";
+const DATA_V = "20261130i";
 const vgReady = fetch("data/vgm.json?v=" + DATA_V)
   .then((r) => (r.ok ? r.json() : Promise.reject()))
   .then((d) => {
@@ -687,6 +687,7 @@ function renderMatch(animate) {
   $("#progressBar").style.width = (game.picks.length / (game.items.length - 1)) * 100 + "%";
   $("#undoBtn").disabled = game.picks.length === 0;
 
+  destroyPlayers();
   [a, b].forEach((itemIndex, side) => {
     const corner = side === 0 ? $("#cornerA") : $("#cornerB");
     const it = game.items[itemIndex];
@@ -694,7 +695,9 @@ function renderMatch(animate) {
     $(".c-name", corner).textContent = it.name;
     const detail = $(".c-detail", corner);
     detail.replaceChildren(it.detail || "", el("a", { class: "yt-link", href: watchUrl(it.videoId), target: "_blank", rel: "noopener", text: "Won't play? Open on YouTube ↗" }));
-    mountPoster($(".screen", corner), it, side);
+    mountPlayer($(".screen", corner), it, side);
+    // mouse already resting on this corner when the new match appears
+    if (canHover() && corner.matches(":hover")) liveSide = side;
   });
   $$(".pick").forEach((p) => (p.disabled = false));
   const arena = $("#arena");
@@ -705,6 +708,116 @@ function renderMatch(animate) {
   }
 }
 
+// ---------- match players: both autoplay muted; hover (or Listen on touch) plays one with sound ----------
+let ytApi = null;
+function loadYT() {
+  return (ytApi ||= new Promise((resolve, reject) => {
+    if (window.YT && window.YT.Player) return resolve(window.YT);
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      prev && prev();
+      resolve(window.YT);
+    };
+    const s = document.createElement("script");
+    s.src = "https://www.youtube.com/iframe_api";
+    s.onerror = () => {
+      ytApi = null;
+      reject(new Error("player script blocked"));
+    };
+    document.head.append(s);
+  }));
+}
+const players = [null, null]; // { yt, ready, videoId }
+let matchToken = 0;
+let liveSide = -1; // side currently playing with sound
+const canHover = () => window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+function destroyPlayers() {
+  matchToken++;
+  liveSide = -1;
+  for (let i = 0; i < 2; i++) {
+    try {
+      players[i]?.yt?.destroy();
+    } catch {}
+    players[i] = null;
+  }
+  $$("#arena .corner").forEach((c) => c.classList.remove("live"));
+}
+async function mountPlayer(screen, it, side) {
+  const token = matchToken;
+  const host = el("div", { class: "yt-host" });
+  screen.replaceChildren(host, el("div", { class: "screen-msg", hidden: "" }));
+  let YT;
+  try {
+    YT = await loadYT();
+  } catch {
+    return mountPoster(screen, it, side); // player script blocked: fall back to click-to-play
+  }
+  if (token !== matchToken) return; // the match changed while loading
+  const p = { ready: false, videoId: it.videoId };
+  players[side] = p;
+  p.yt = new YT.Player(host, {
+    videoId: it.videoId,
+    host: "https://www.youtube.com",
+    playerVars: { autoplay: 1, mute: 1, playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin },
+    events: {
+      onReady: (e) => {
+        if (token !== matchToken) return;
+        p.ready = true;
+        e.target.mute();
+        e.target.playVideo();
+        if (liveSide === side) setLive(side); // hovered before it was ready
+      },
+      onError: () => {
+        const msg = $(".screen-msg", screen);
+        if (!msg) return;
+        msg.hidden = false;
+        msg.replaceChildren("This video can't play here. ", el("a", { href: watchUrl(it.videoId), target: "_blank", rel: "noopener", text: "Open on YouTube ↗" }));
+      },
+    },
+  });
+}
+// one side plays with sound, the other is paused
+function setLive(side) {
+  liveSide = side;
+  for (let i = 0; i < 2; i++) {
+    const p = players[i];
+    const corner = i === 0 ? $("#cornerA") : $("#cornerB");
+    corner.classList.toggle("live", i === side);
+    const btn = $(".listen", corner);
+    if (btn) btn.textContent = i === side ? "Pause" : "Listen";
+    if (!p || !p.ready) continue;
+    try {
+      if (i === side) {
+        p.yt.unMute();
+        p.yt.setVolume(100);
+        p.yt.playVideo();
+      } else p.yt.pauseVideo();
+    } catch {}
+  }
+}
+function pauseSide(side) {
+  if (liveSide === side) liveSide = -1;
+  const corner = side === 0 ? $("#cornerA") : $("#cornerB");
+  corner.classList.remove("live");
+  const btn = $(".listen", corner);
+  if (btn) btn.textContent = "Listen";
+  try {
+    players[side]?.ready && players[side].yt.pauseVideo();
+  } catch {}
+}
+// mouse: hover a corner to hear it; leave to pause
+["#cornerA", "#cornerB"].forEach((sel, side) => {
+  const corner = $(sel);
+  corner.addEventListener("mouseenter", () => canHover() && setLive(side));
+  corner.addEventListener("mouseleave", () => canHover() && pauseSide(side));
+  // touch: a Listen / Pause button under each video
+  const btn = el("button", { type: "button", class: "btn btn-ghost btn-sm listen" }, "Listen");
+  btn.addEventListener("click", () => (liveSide === side ? pauseSide(side) : setLive(side)));
+  $(".corner-info", corner).after(btn);
+});
+
+// click-to-play fallback (used only if YouTube's player script can't load)
 function mountPoster(screen, it, side) {
   const poster = el(
     "button",
@@ -713,30 +826,21 @@ function mountPoster(screen, it, side) {
     el("span", { class: "play-ic" }),
     it.length ? el("span", { class: "len", text: it.length }) : null
   );
-  poster.addEventListener("click", () => playIn(screen, it, side));
+  poster.addEventListener("click", () =>
+    screen.replaceChildren(
+      el("iframe", {
+        src: `https://www.youtube.com/embed/${it.videoId}?autoplay=1&rel=0&playsinline=1`,
+        title: it.name,
+        allow: "autoplay; encrypted-media; picture-in-picture; fullscreen",
+        allowfullscreen: "",
+        referrerpolicy: "strict-origin-when-cross-origin",
+      })
+    )
+  );
   screen.replaceChildren(poster);
 }
-function playIn(screen, it, side) {
-  // pause the other corner so the two never play over each other
-  $$(".arena .screen").forEach((s) => {
-    if (s !== screen) postCmd(s, "pauseVideo");
-  });
-  const src = `https://www.youtube.com/embed/${it.videoId}?autoplay=1&rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
-  screen.replaceChildren(
-    el("iframe", {
-      src,
-      title: it.name,
-      allow: "autoplay; encrypted-media; picture-in-picture; fullscreen",
-      allowfullscreen: "",
-      referrerpolicy: "strict-origin-when-cross-origin",
-    })
-  );
-}
-function postCmd(screen, func) {
-  const f = $("iframe", screen);
-  if (f) f.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args: [] }), "*");
-}
 function stopAllVideos() {
+  destroyPlayers();
   $$(".screen iframe").forEach((f) => f.remove());
 }
 
