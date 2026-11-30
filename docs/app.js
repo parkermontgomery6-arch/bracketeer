@@ -15,7 +15,7 @@ let GROUPS = []; // [{ id, title, kind: "series"|"game", items }]
 const TYPE_LABELS = new Map();
 let TYPE_ORDER = [];
 const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const DATA_V = "20261130g";
+const DATA_V = "20261130h";
 const vgReady = fetch("data/vgm.json?v=" + DATA_V)
   .then((r) => (r.ok ? r.json() : Promise.reject()))
   .then((d) => {
@@ -171,11 +171,48 @@ async function lookup(videoId) {
 }
 
 // ---------- views ----------
-function show(view) {
+// Every screen change is a browser history step, so Back/Forward (and Android's back gesture) work.
+// mode: "push" adds a step, "replace" swaps the current one, "none" is used when restoring from history.
+let currentTab = "home";
+function show(view, mode = "push") {
   $$(".view").forEach((v) => (v.hidden = v.id !== "view-" + view));
   window.scrollTo({ top: 0 });
   if (view !== "play") stopAllVideos();
+  if (mode === "none") return;
+  const url = currentTab === "home" ? location.pathname : "#" + currentTab;
+  const state = { view, tab: currentTab, bid: current ? current.id : null };
+  try {
+    if (mode === "replace" || (history.state && history.state.view === view && history.state.tab === currentTab)) history.replaceState(state, "", url);
+    else history.pushState(state, "", url);
+  } catch {}
 }
+window.addEventListener("popstate", (e) => {
+  const st = e.state || { view: "home", tab: "home" };
+  const pl = PLAYLISTS.find((x) => x.tab === st.tab);
+  setTab(pl ? pl.tab : "home");
+  // close any open dialog
+  $$("dialog[open]").forEach((d) => d.close());
+  if ((st.view === "setup" || st.view === "preview") && st.bid && (!current || current.id !== st.bid)) {
+    // an earlier bracket: reopen it
+    const saved = library.find((x) => x.id === st.bid);
+    const cat = allCategories().find((c) => c.id === st.bid);
+    const b = saved && (saved.edited || !isCategory(saved)) ? saved : cat ? structuredClone({ ...cat, ready: undefined }) : saved;
+    if (b) return resolveBracket(b).then((full) => (st.view === "setup" ? openSetup(full, "none") : openPreview(full, "none")));
+  }
+  if (st.view === "setup" && current) return show("setup", "none");
+  if (st.view === "preview" && current) {
+    renderPreviewGrid();
+    return show("preview", "none");
+  }
+  if (st.view === "play" && game && !derive(game.slots, game.picks).champion) {
+    show("play", "none");
+    return renderMatch(false);
+  }
+  if (st.view === "result" && game) return show("result", "none");
+  if (st.view !== "home" && pl) return openPlaylistTab(pl, "none");
+  show("home", "none");
+  renderLibrary();
+});
 
 // ---------- state ----------
 let library = load(LS_LIB, []);
@@ -342,7 +379,7 @@ function poolFor(b, game = setupGame, type = setupType) {
 function filterLabel() {
   return [setupGame, setupType && typeLabel(setupType)].filter(Boolean).join(" · ");
 }
-function openSetup(b) {
+function openSetup(b, mode = "push") {
   current = b;
   setupGame = "";
   setupType = "";
@@ -350,7 +387,7 @@ function openSetup(b) {
   $("#setupTagline").textContent = b.tagline || "";
   $("#setupThumbs").replaceChildren(...shuffle(b.items).slice(0, 16).map((it) => el("img", { src: thumb(it.videoId), alt: "", loading: "lazy" })));
   renderSetupFilters();
-  show("setup");
+  show("setup", mode);
 }
 function renderSetupFilters() {
   const b = current;
@@ -443,13 +480,13 @@ $("#setupBrowse").addEventListener("click", () => openPreview(current));
 
 // ---------- preview / edit ----------
 $("#poolFilter").addEventListener("input", () => renderPreviewGrid());
-function openPreview(b) {
+function openPreview(b, mode = "push") {
   current = b;
   $("#poolFilter").value = "";
   $("#previewTitle").textContent = b.title;
   $("#previewTagline").textContent = b.tagline || "";
   renderPreviewGrid();
-  show("preview");
+  show("preview", mode);
 }
 function touch() {
   // a category becomes a saved copy the first time it's edited
@@ -773,7 +810,7 @@ function finish(d) {
   renderBracketView(d);
   renderRanking();
   selectTab("bracket");
-  show("result");
+  show("result", "replace");
 }
 
 function renderBracketView(d) {
@@ -838,10 +875,6 @@ $("#editBtn").addEventListener("click", () => openPreview(current));
 $("#resultShareBtn").addEventListener("click", () => copyText(shareCode(current)));
 $("#newBtn").addEventListener("click", goHome);
 $("#homeBtn").addEventListener("click", goHome);
-window.addEventListener("hashchange", () => {
-  const pl = tabFromHash();
-  if (pl) openPlaylistTab(pl);
-});
 function goHome() {
   setTab("home");
   show("home");
@@ -850,19 +883,17 @@ function goHome() {
 
 // ---------- top tabs ----------
 function setTab(name) {
+  currentTab = name;
   $$(".top-tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
-  try {
-    history.replaceState(null, "", name === "home" ? location.pathname : "#" + name);
-  } catch {}
 }
-async function openPlaylistTab(pl = PLAYLISTS[0]) {
+async function openPlaylistTab(pl = PLAYLISTS[0], mode = "push") {
   setTab(pl.tab);
   if (!pl.items.length) {
     toast(`Loading ${pl.title}…`);
     if (!(await loadPlaylist(pl))) return toast("Couldn't load the playlist. Check your connection and reload.");
   }
   const saved = library.find((x) => x.id === pl.id);
-  openSetup(saved && saved.edited ? saved : structuredClone({ ...pl, ready: undefined }));
+  openSetup(saved && saved.edited ? saved : structuredClone({ ...pl, ready: undefined }), mode);
 }
 $("#tabHome").addEventListener("click", goHome);
 $("#tabHome").dataset.tab = "home";
@@ -938,4 +969,7 @@ vgReady.then((ok) => {
 });
 renderCategories();
 renderLibrary();
-if (tabFromHash()) openPlaylistTab(tabFromHash());
+try {
+  history.replaceState({ view: "home", tab: "home" }, "", location.pathname + location.hash);
+} catch {}
+if (tabFromHash()) openPlaylistTab(tabFromHash(), "replace");
