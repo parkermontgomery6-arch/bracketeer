@@ -27,6 +27,19 @@
     .home-cols { grid-template-columns: minmax(0, 1fr); }
     .dlg-input { width: 100%; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
     code { font-family: var(--font-mono); font-size: .9em; }
+    .setup { display: grid; justify-items: center; text-align: center; padding: 28px 0 12px; }
+    .setup h1 { font-size: clamp(2rem, 5.5vw, 3.8rem); }
+    .setup-thumbs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; width: min(860px, 100%); margin: 24px 0 6px; border-radius: 14px; overflow: hidden; }
+    .setup-thumbs img { aspect-ratio: 16 / 9; object-fit: cover; width: 100%; }
+    .setup-q { margin: 26px 0 14px; }
+    .sizes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 720px; }
+    .size-btn { min-width: 76px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-2); cursor: pointer; font: 700 1.15rem var(--font-mono); font-variant-numeric: tabular-nums; }
+    .size-btn small { display: block; font: 600 .68rem var(--font-body); color: var(--muted); margin-top: 2px; letter-spacing: .02em; }
+    .size-btn[aria-checked="true"] { border-color: var(--gold); background: var(--panel); box-shadow: inset 0 0 0 1px var(--gold); }
+    .setup-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 18px; }
+    .pool-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+    .pool-tools input { max-width: 360px; }
+    @media (max-width: 600px) { .setup-thumbs { grid-template-columns: repeat(4, 1fr); } }
   </style>
 </head>
 <body>
@@ -75,6 +88,23 @@
       </div>
     </section>
 
+    <!-- SETUP: choose entrant count -->
+    <section id="view-setup" class="view" hidden>
+      <div class="setup">
+        <p class="eyebrow" id="setupPool"></p>
+        <h1 id="setupTitle"></h1>
+        <p class="lede" id="setupTagline"></p>
+        <div class="setup-thumbs" id="setupThumbs" aria-hidden="true"></div>
+        <h2 class="setup-q">How many entrants?</h2>
+        <div class="sizes" id="setupSizes" role="radiogroup" aria-label="Number of entrants"></div>
+        <p class="hint" id="setupNote"></p>
+        <div class="setup-actions">
+          <button class="btn btn-go" type="button" id="setupStart">Start bracket</button>
+          <button class="btn btn-ghost" type="button" id="setupBrowse">Browse all videos</button>
+        </div>
+      </div>
+    </section>
+
     <!-- PREVIEW / EDIT -->
     <section id="view-preview" class="view" hidden>
       <div class="preview-head">
@@ -86,10 +116,15 @@
         <div class="preview-actions">
           <button class="btn btn-ghost" type="button" id="addBtn">Add video</button>
           <button class="btn btn-ghost" type="button" id="shareBtn">Copy share code</button>
-          <button class="btn btn-go" type="button" id="startBtn">Start bracket</button>
+          <button class="btn btn-go" type="button" id="startBtn">Play this pool</button>
         </div>
       </div>
-      <p class="hint">Remove anything you don't want, or swap in a different link. Odd counts are fine: some videos get a bye in round one.</p>
+      <div class="pool-tools">
+        <label for="poolFilter" class="sr-only">Filter videos</label>
+        <input id="poolFilter" type="search" placeholder="Filter by game or track" class="dlg-input">
+        <span class="hint" id="poolShown"></span>
+      </div>
+      <p class="hint">This is the full pool each bracket draws from. Remove anything you don't want, or swap in a different link.</p>
       <ul class="grid" id="previewGrid"></ul>
     </section>
 
@@ -137,7 +172,7 @@
         <p class="lede" id="champDetail"></p>
         <div class="champ-screen screen" id="champScreen"></div>
         <div class="champ-actions">
-          <button class="btn btn-go" type="button" id="replayBtn">Play again, new seeding</button>
+          <button class="btn btn-go" type="button" id="replayBtn">Play again, new random draw</button>
           <button class="btn btn-ghost" type="button" id="editBtn">Edit videos</button>
           <button class="btn btn-ghost" type="button" id="resultShareBtn">Copy share code</button>
           <button class="btn btn-ghost" type="button" id="newBtn">Back to categories</button>
@@ -156,7 +191,7 @@
             <tbody id="rankingBody"></tbody>
           </table>
         </div>
-        <p class="hint">Stats add up every time you play this bracket on this browser.</p>
+        <p class="hint">Every video that has appeared in one of your runs, ranked. Stats add up each time you play on this browser.</p>
       </div>
     </section>
   </main>

@@ -132,7 +132,7 @@ function saveBracket(b) {
 // Categories open as a copy so edits never change the built-in list.
 function openCategory(cat) {
   const saved = library.find((x) => x.id === cat.id);
-  openPreview(saved || structuredClone(cat));
+  openSetup(saved && saved.edited ? saved : structuredClone(cat));
 }
 
 // ---------- home ----------
@@ -195,7 +195,7 @@ function renderLibrary() {
           el(
             "div",
             { class: "lib-actions" },
-            el("button", { class: "btn btn-go btn-sm", type: "button", text: "Play", onclick: () => startGame(b) }),
+            el("button", { class: "btn btn-go btn-sm", type: "button", text: "Play", onclick: () => openSetup(b) }),
             el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Edit", onclick: () => openPreview(b) }),
             del
           )
@@ -244,12 +244,60 @@ $("#makeBtn").addEventListener("click", async () => {
   saveBracket(b);
   $("#makeLinks").value = "";
   $("#makeTitle").value = "";
-  openPreview(b);
+  openSetup(b);
 });
 
+// ---------- setup: how many entrants ----------
+let chosenSize = 16;
+function sizeOptions(n) {
+  const opts = [];
+  for (let p = 4; p <= n; p *= 2) opts.push(p);
+  if (!opts.includes(n) && n >= 2) opts.push(n); // "everything" when the pool isn't a power of two
+  return opts;
+}
+function openSetup(b) {
+  current = b;
+  const n = b.items.length;
+  $("#setupPool").textContent = `${n} videos in the pool`;
+  $("#setupTitle").textContent = b.title;
+  $("#setupTagline").textContent = b.tagline || "";
+  $("#setupThumbs").replaceChildren(...shuffle(b.items).slice(0, 16).map((it) => el("img", { src: thumb(it.videoId), alt: "", loading: "lazy" })));
+  const opts = sizeOptions(n);
+  const pref = load("bracketeer.size", 16);
+  chosenSize = opts.includes(pref) ? pref : opts.filter((o) => o <= 16).pop() || opts[0];
+  const box = $("#setupSizes");
+  box.replaceChildren(
+    ...opts.map((o) => {
+      const rounds = Math.ceil(Math.log2(o));
+      const isAll = o === n && (o & (o - 1)) !== 0;
+      const btn = el("button", { type: "button", class: "size-btn", role: "radio", "aria-checked": String(o === chosenSize) }, String(o), el("small", { text: isAll ? "all" : `${rounds} rounds` }));
+      btn.addEventListener("click", () => {
+        chosenSize = o;
+        save("bracketeer.size", o);
+        $$(".size-btn", box).forEach((x) => x.setAttribute("aria-checked", String(x === btn)));
+        setupNote();
+      });
+      return btn;
+    })
+  );
+  setupNote();
+  show("setup");
+}
+function setupNote() {
+  const n = current.items.length;
+  $("#setupNote").textContent =
+    chosenSize >= n
+      ? `Every video in the pool plays. You'll make ${n - 1} picks.`
+      : `${chosenSize} videos are drawn at random from all ${n}, so every run is different. You'll make ${chosenSize - 1} picks.`;
+}
+$("#setupStart").addEventListener("click", () => startGame(current, chosenSize));
+$("#setupBrowse").addEventListener("click", () => openPreview(current));
+
 // ---------- preview / edit ----------
+$("#poolFilter").addEventListener("input", () => renderPreviewGrid());
 function openPreview(b) {
   current = b;
+  $("#poolFilter").value = "";
   $("#previewTitle").textContent = b.title;
   $("#previewTagline").textContent = b.tagline || "";
   renderPreviewGrid();
@@ -257,14 +305,18 @@ function openPreview(b) {
 }
 function touch() {
   // a category becomes a saved copy the first time it's edited
+  current.edited = true;
   saveBracket(current);
 }
 
 function renderPreviewGrid() {
   const b = current;
+  const q = ($("#poolFilter").value || "").trim().toLowerCase();
+  const shown = b.items.map((it, i) => [it, i]).filter(([it]) => !q || (it.name + " " + (it.detail || "")).toLowerCase().includes(q));
   $("#previewCount").textContent = `${b.items.length} videos`;
+  $("#poolShown").textContent = q ? `${shown.length} match` : "";
   $("#previewGrid").replaceChildren(
-    ...b.items.map((it, i) =>
+    ...shown.map(([it, i]) =>
       el(
         "li",
         { class: "card" },
@@ -310,7 +362,7 @@ function renderPreviewGrid() {
   );
   $("#startBtn").disabled = b.items.length < 2;
 }
-$("#startBtn").addEventListener("click", () => startGame(current));
+$("#startBtn").addEventListener("click", () => openSetup(current));
 $("#addBtn").addEventListener("click", () => openLink(null));
 $("#shareBtn").addEventListener("click", () => copyText(shareCode(current)));
 
@@ -429,9 +481,11 @@ function derive(slots, picks) {
   return { matches, pending, champion: pending ? undefined : last[0] };
 }
 
-function startGame(b) {
+function startGame(b, size) {
   current = b;
-  game = { slots: seed(b.items.length), picks: [] };
+  size = Math.min(size || b.items.length, b.items.length);
+  const items = shuffle(b.items).slice(0, size);
+  game = { items, size, slots: seed(items.length), picks: [] };
   $("#playBracketTitle").textContent = b.title;
   show("play");
   renderMatch(true);
@@ -445,12 +499,12 @@ function renderMatch(animate) {
   const idx = roundMatches.findIndex((m) => m.winner === undefined);
   $("#roundName").textContent = roundName(game.slots.length / 2 ** r);
   $("#matchCount").textContent = `Match ${idx + 1} of ${roundMatches.length}`;
-  $("#progressBar").style.width = (game.picks.length / (current.items.length - 1)) * 100 + "%";
+  $("#progressBar").style.width = (game.picks.length / (game.items.length - 1)) * 100 + "%";
   $("#undoBtn").disabled = game.picks.length === 0;
 
   [a, b].forEach((itemIndex, side) => {
     const corner = side === 0 ? $("#cornerA") : $("#cornerB");
-    const it = current.items[itemIndex];
+    const it = game.items[itemIndex];
     corner.classList.remove("won", "lost");
     $(".c-name", corner).textContent = it.name;
     const detail = $(".c-detail", corner);
@@ -535,7 +589,7 @@ document.addEventListener("keydown", (e) => {
 // ---------- result ----------
 function finish(d) {
   const b = current;
-  const champ = b.items[d.champion];
+  const champ = game.items[d.champion];
   if (!library.some((x) => x.id === b.id)) saveBracket(b); // played categories join "Your brackets"
   const s = (stats[b.id] ||= { plays: 0, items: {} });
   s.plays++;
@@ -543,7 +597,7 @@ function finish(d) {
   for (const m of d.matches) {
     if (m.bye) continue;
     for (const x of [m.a, m.b]) {
-      const rec = (s.items[b.items[x].videoId] ||= { w: 0, p: 0, t: 0 });
+      const rec = (s.items[game.items[x].videoId] ||= { w: 0, p: 0, t: 0 });
       rec.p++;
       if (x === m.winner) rec.w++;
     }
@@ -581,7 +635,7 @@ function renderBracketView(d) {
   const numRounds = Math.log2(game.slots.length);
   const slot = (m, x) => {
     if (x == null) return el("div", { class: "b-slot bye" }, el("span", { text: "bye" }));
-    const it = b.items[x];
+    const it = game.items[x];
     const cls = m.bye ? "" : x === m.winner ? "win" : "lose";
     return el("div", { class: "b-slot " + cls, title: it.name }, el("img", { src: thumb(it.videoId), alt: "" }), el("span", { text: it.name }));
   };
@@ -589,7 +643,7 @@ function renderBracketView(d) {
     const list = el("div", { class: "b-matches" }, d.matches.filter((m) => m.r === r).map((m) => el("div", { class: "b-match" }, slot(m, m.a), slot(m, m.b))));
     box.append(el("div", { class: "b-round" }, el("h4", { text: roundName(game.slots.length / 2 ** r) }), list));
   }
-  const champ = b.items[d.champion];
+  const champ = game.items[d.champion];
   box.append(
     el(
       "div",
@@ -604,8 +658,9 @@ function renderRanking() {
   const b = current;
   const s = stats[b.id] || { items: {} };
   const rows = b.items
+    .filter((it) => s.items[it.videoId])
     .map((it) => {
-      const rec = s.items[it.videoId] || { w: 0, p: 0, t: 0 };
+      const rec = s.items[it.videoId];
       return { it, ...rec, rate: rec.p ? rec.w / rec.p : 0 };
     })
     .sort((x, y) => y.t - x.t || y.rate - x.rate || y.w - x.w);
@@ -630,7 +685,7 @@ function selectTab(name) {
   $("#tab-ranking").hidden = name !== "ranking";
 }
 $$(".tab").forEach((t) => t.addEventListener("click", () => selectTab(t.dataset.tab)));
-$("#replayBtn").addEventListener("click", () => startGame(current));
+$("#replayBtn").addEventListener("click", () => startGame(current, game.size));
 $("#editBtn").addEventListener("click", () => openPreview(current));
 $("#resultShareBtn").addEventListener("click", () => copyText(shareCode(current)));
 $("#newBtn").addEventListener("click", goHome);
@@ -641,5 +696,11 @@ function goHome() {
 }
 
 // ---------- boot ----------
+// Unedited categories in "Your brackets" always use the latest built-in list.
+library = library.map((b) => {
+  const cat = isCategory(b) && !b.edited && CATEGORIES.find((c) => c.id === b.id);
+  return cat ? { ...structuredClone(cat), updatedAt: b.updatedAt } : b;
+});
+save(LS_LIB, library);
 renderCategories();
 renderLibrary();
