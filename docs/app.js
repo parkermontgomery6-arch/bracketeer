@@ -15,7 +15,7 @@ let GROUPS = []; // [{ id, title, kind: "series"|"game", items }]
 const TYPE_LABELS = new Map();
 let TYPE_ORDER = [];
 const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const DATA_V = "20261130f";
+const DATA_V = "20261130g";
 const vgReady = fetch("data/vgm.json?v=" + DATA_V)
   .then((r) => (r.ok ? r.json() : Promise.reject()))
   .then((d) => {
@@ -51,7 +51,8 @@ const vgReady = fetch("data/vgm.json?v=" + DATA_V)
   .catch(() => false);
 // Playlist tabs: a whole YouTube playlist as one plain bracket (no type/game filters).
 const PLAYLISTS = [
-  { id: "cat-pl-best-vgm", tab: "playlist", title: "Best Video Game Music", tagline: "Every playable track from the “Best Video Game Music” YouTube playlist (2,221 tracks)", file: "data/playlist-best-vgm.json", noFilters: true, items: [] },
+  { id: "cat-pl-best-vgm", tab: "playlist", tabLabel: "Best Video Game Music", title: "Best Video Game Music", tagline: "Every playable track from the “Best Video Game Music” YouTube playlist (2,221 tracks)", file: "data/playlist-best-vgm.json", noFilters: true, items: [] },
+  { id: "cat-pl-siivagunner", tab: "siivagunner", tabLabel: "SiIvaGunner", title: "SiIvaGunner", tagline: "High-quality rips from the SiIvaGunner channel with 8,000+ views", file: "data/siivagunner.json", noFilters: true, items: [] },
 ];
 function loadPlaylist(pl) {
   pl.ready ||= fetch(pl.file + "?v=" + DATA_V)
@@ -837,7 +838,10 @@ $("#editBtn").addEventListener("click", () => openPreview(current));
 $("#resultShareBtn").addEventListener("click", () => copyText(shareCode(current)));
 $("#newBtn").addEventListener("click", goHome);
 $("#homeBtn").addEventListener("click", goHome);
-window.addEventListener("hashchange", () => (location.hash === "#playlist" ? openPlaylistTab() : null));
+window.addEventListener("hashchange", () => {
+  const pl = tabFromHash();
+  if (pl) openPlaylistTab(pl);
+});
 function goHome() {
   setTab("home");
   show("home");
@@ -846,24 +850,30 @@ function goHome() {
 
 // ---------- top tabs ----------
 function setTab(name) {
-  $("#tabHome").setAttribute("aria-selected", String(name === "home"));
-  $("#tabPlaylist").setAttribute("aria-selected", String(name === "playlist"));
+  $$(".top-tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
   try {
     history.replaceState(null, "", name === "home" ? location.pathname : "#" + name);
   } catch {}
 }
-async function openPlaylistTab() {
-  const pl = PLAYLISTS[0];
-  setTab("playlist");
+async function openPlaylistTab(pl = PLAYLISTS[0]) {
+  setTab(pl.tab);
   if (!pl.items.length) {
-    toast("Loading the playlist…");
+    toast(`Loading ${pl.title}…`);
     if (!(await loadPlaylist(pl))) return toast("Couldn't load the playlist. Check your connection and reload.");
   }
   const saved = library.find((x) => x.id === pl.id);
   openSetup(saved && saved.edited ? saved : structuredClone({ ...pl, ready: undefined }));
 }
 $("#tabHome").addEventListener("click", goHome);
-$("#tabPlaylist").addEventListener("click", openPlaylistTab);
+$("#tabHome").dataset.tab = "home";
+// one tab per playlist/channel pool
+$("#tabPlaylist").remove();
+for (const pl of PLAYLISTS) {
+  const b = el("button", { type: "button", role: "tab", class: "top-tab", "aria-selected": "false", "data-tab": pl.tab }, pl.tabLabel);
+  b.addEventListener("click", () => openPlaylistTab(pl));
+  $(".top-tabs").append(b);
+}
+const tabFromHash = () => PLAYLISTS.find((pl) => "#" + pl.tab === location.hash);
 
 // ---------- series & game browser ----------
 let groupKind = "all";
@@ -928,4 +938,4 @@ vgReady.then((ok) => {
 });
 renderCategories();
 renderLibrary();
-if (location.hash === "#playlist") openPlaylistTab();
+if (tabFromHash()) openPlaylistTab(tabFromHash());
