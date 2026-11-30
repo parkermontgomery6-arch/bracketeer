@@ -1,5 +1,9 @@
 # Bracketeer
 
+**Play it:** https://parkermontgomery6-arch.github.io/bracketeer/ (the static version in `docs/`, served by GitHub Pages: pick a category or paste YouTube links; videos play in the page).
+
+The rest of this README covers the optional Node server version, which can also generate brackets from any typed topic with Claude.
+
 A "this or that" video bracket game. Type a topic ("video game OSTs", "anime openings", ...),
 press **Build bracket**, and it makes a single-elimination bracket of full, playable YouTube videos.
 
