@@ -15,7 +15,7 @@ let GROUPS = []; // [{ id, title, kind: "series"|"game", items }]
 const TYPE_LABELS = new Map();
 let TYPE_ORDER = [];
 const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const DATA_V = "20261130d";
+const DATA_V = "20261130e";
 const vgReady = fetch("data/vgm.json?v=" + DATA_V)
   .then((r) => (r.ok ? r.json() : Promise.reject()))
   .then((d) => {
@@ -51,7 +51,7 @@ const vgReady = fetch("data/vgm.json?v=" + DATA_V)
   .catch(() => false);
 // Playlist tabs: a whole YouTube playlist as one plain bracket (no type/game filters).
 const PLAYLISTS = [
-  { id: "cat-pl-best-vgm", tab: "playlist", title: "Best Video Game Music", tagline: "Every playable track from the “Best Video Game Music” YouTube playlist", file: "data/playlist-best-vgm.json", noFilters: true, items: [] },
+  { id: "cat-pl-best-vgm", tab: "playlist", title: "Best Video Game Music", tagline: "Every playable track from the “Best Video Game Music” YouTube playlist (2,221 tracks)", file: "data/playlist-best-vgm.json", noFilters: true, items: [] },
 ];
 function loadPlaylist(pl) {
   pl.ready ||= fetch(pl.file + "?v=" + DATA_V)
