@@ -15,7 +15,8 @@ let GROUPS = []; // [{ id, title, kind: "series"|"game", items }]
 const TYPE_LABELS = new Map();
 let TYPE_ORDER = [];
 const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const vgReady = fetch("data/vgm.json?v=20261130c")
+const DATA_V = "20261130d";
+const vgReady = fetch("data/vgm.json?v=" + DATA_V)
   .then((r) => (r.ok ? r.json() : Promise.reject()))
   .then((d) => {
     const all = [];
@@ -48,7 +49,24 @@ const vgReady = fetch("data/vgm.json?v=20261130c")
     return true;
   })
   .catch(() => false);
-const allCategories = () => [...CATEGORIES, ...GROUPS];
+// Playlist tabs: a whole YouTube playlist as one plain bracket (no type/game filters).
+const PLAYLISTS = [
+  { id: "cat-pl-best-vgm", tab: "playlist", title: "Best Video Game Music", tagline: "Every playable track from the “Best Video Game Music” YouTube playlist", file: "data/playlist-best-vgm.json", noFilters: true, items: [] },
+];
+function loadPlaylist(pl) {
+  pl.ready ||= fetch(pl.file + "?v=" + DATA_V)
+    .then((r) => (r.ok ? r.json() : Promise.reject()))
+    .then((rows) => {
+      pl.items = rows.map(([name, detail, videoId, length]) => ({ name, detail, videoId, length }));
+      return true;
+    })
+    .catch(() => {
+      pl.ready = null;
+      return false;
+    });
+  return pl.ready;
+}
+const allCategories = () => [...CATEGORIES, ...GROUPS, ...PLAYLISTS];
 
 // ---------- storage (best effort) ----------
 function load(key, fallback) {
@@ -179,6 +197,8 @@ function saveBracket(b) {
 async function resolveBracket(b) {
   if (!b.stub) return b;
   await vgReady;
+  const pl = PLAYLISTS.find((x) => x.id === b.id);
+  if (pl) await loadPlaylist(pl);
   const cat = allCategories().find((c) => c.id === b.id);
   return cat && cat.items.length ? structuredClone(cat) : b;
 }
@@ -333,6 +353,10 @@ function openSetup(b) {
 }
 function renderSetupFilters() {
   const b = current;
+  if (b.noFilters) {
+    $("#setupFilters").hidden = true;
+    return renderSizes();
+  }
   const games = new Map();
   for (const it of poolFor(b, "", setupType)) games.set(it.detail, (games.get(it.detail) || 0) + 1);
   const hasTypes = b.items.some((it) => it.type);
@@ -813,10 +837,33 @@ $("#editBtn").addEventListener("click", () => openPreview(current));
 $("#resultShareBtn").addEventListener("click", () => copyText(shareCode(current)));
 $("#newBtn").addEventListener("click", goHome);
 $("#homeBtn").addEventListener("click", goHome);
+window.addEventListener("hashchange", () => (location.hash === "#playlist" ? openPlaylistTab() : null));
 function goHome() {
+  setTab("home");
   show("home");
   renderLibrary();
 }
+
+// ---------- top tabs ----------
+function setTab(name) {
+  $("#tabHome").setAttribute("aria-selected", String(name === "home"));
+  $("#tabPlaylist").setAttribute("aria-selected", String(name === "playlist"));
+  try {
+    history.replaceState(null, "", name === "home" ? location.pathname : "#" + name);
+  } catch {}
+}
+async function openPlaylistTab() {
+  const pl = PLAYLISTS[0];
+  setTab("playlist");
+  if (!pl.items.length) {
+    toast("Loading the playlist…");
+    if (!(await loadPlaylist(pl))) return toast("Couldn't load the playlist. Check your connection and reload.");
+  }
+  const saved = library.find((x) => x.id === pl.id);
+  openSetup(saved && saved.edited ? saved : structuredClone({ ...pl, ready: undefined }));
+}
+$("#tabHome").addEventListener("click", goHome);
+$("#tabPlaylist").addEventListener("click", openPlaylistTab);
 
 // ---------- series & game browser ----------
 let groupKind = "all";
@@ -881,3 +928,4 @@ vgReady.then((ok) => {
 });
 renderCategories();
 renderLibrary();
+if (location.hash === "#playlist") openPlaylistTab();
