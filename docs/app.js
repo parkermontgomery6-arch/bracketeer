@@ -12,6 +12,8 @@ const MIN_GROUP = 6; // smallest series/game pool that gets its own bracket
 // The big soundtrack library loads separately so the page opens fast.
 // Format: { games: [{ g: game, s: series|null }], t: [[name, gameIndex, videoId, length], ...] }
 let GROUPS = []; // [{ id, title, kind: "series"|"game", items }]
+const TYPE_LABELS = new Map();
+let TYPE_ORDER = [];
 const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const vgReady = fetch("data/vgm.json")
   .then((r) => (r.ok ? r.json() : Promise.reject()))
@@ -19,9 +21,12 @@ const vgReady = fetch("data/vgm.json")
     const all = [];
     const bySeries = new Map();
     const byGame = new Map();
-    for (const [name, gi, videoId, length] of d.t) {
+    TYPE_ORDER = (d.types || []).map((x) => x.id);
+    for (const x of d.types || []) TYPE_LABELS.set(x.id, x.label);
+    for (const [name, gi, videoId, length, ti] of d.t) {
       const { g, s } = d.games[gi];
       const it = { name, detail: g, videoId, length };
+      if (d.types && ti != null) it.type = d.types[ti].id;
       all.push(it);
       if (!byGame.has(g)) byGame.set(g, []);
       byGame.get(g).push(it);
@@ -299,30 +304,94 @@ $("#makeBtn").addEventListener("click", async () => {
   openSetup(b);
 });
 
-// ---------- setup: how many entrants ----------
+// ---------- setup: filters + how many entrants ----------
 let chosenSize = 16;
+let setupGame = ""; // "" = all games in the pool
+let setupType = ""; // "" = every type of music
 function sizeOptions(n) {
   const opts = [];
   for (let p = 4; p <= n; p *= 2) opts.push(p);
   if (!opts.includes(n) && n >= 2) opts.push(n); // "everything" when the pool isn't a power of two
   return opts;
 }
+const typeLabel = (id) => (TYPE_LABELS.get(id) || "Other");
+function poolFor(b, game = setupGame, type = setupType) {
+  return b.items.filter((it) => (!game || it.detail === game) && (!type || it.type === type));
+}
+function filterLabel() {
+  return [setupGame, setupType && typeLabel(setupType)].filter(Boolean).join(" · ");
+}
 function openSetup(b) {
   current = b;
-  const n = b.items.length;
-  $("#setupPool").textContent = `${n} videos in the pool`;
+  setupGame = "";
+  setupType = "";
   $("#setupTitle").textContent = b.title;
   $("#setupTagline").textContent = b.tagline || "";
   $("#setupThumbs").replaceChildren(...shuffle(b.items).slice(0, 16).map((it) => el("img", { src: thumb(it.videoId), alt: "", loading: "lazy" })));
+  renderSetupFilters();
+  show("setup");
+}
+function renderSetupFilters() {
+  const b = current;
+  const games = new Map();
+  for (const it of poolFor(b, "", setupType)) games.set(it.detail, (games.get(it.detail) || 0) + 1);
+  const hasTypes = b.items.some((it) => it.type);
+  const showGames = games.size > 1 || (setupGame && games.size >= 1);
+  $("#setupFilters").hidden = !hasTypes && !showGames;
+
+  // game picker
+  $("#gameRow").hidden = !showGames;
+  const sel = $("#setupGame");
+  const total = [...games.values()].reduce((a, c) => a + c, 0);
+  sel.replaceChildren(
+    el("option", { value: "" }, `All ${games.size.toLocaleString()} games (${total.toLocaleString()})`),
+    ...[...games]
+      .sort((a, c) => a[0].localeCompare(c[0]))
+      .map(([g, n]) => el("option", { value: g }, `${g} (${n})`))
+  );
+  if (setupGame && !games.has(setupGame)) setupGame = "";
+  sel.value = setupGame;
+
+  // music type chips, counted within the chosen game
+  $("#typeRow").hidden = !hasTypes;
+  const counts = new Map();
+  const inGame = poolFor(b, setupGame, "");
+  for (const it of inGame) counts.set(it.type || "other", (counts.get(it.type || "other") || 0) + 1);
+  const chip = (id, label, n) => {
+    const btn = el("button", { type: "button", class: "type-chip", role: "radio", "aria-checked": String(setupType === id), disabled: n < 2 && id !== "" ? "" : false }, label, el("span", { class: "type-n", text: n.toLocaleString() }));
+    btn.addEventListener("click", () => {
+      setupType = id;
+      renderSetupFilters();
+    });
+    return btn;
+  };
+  $("#setupTypes").replaceChildren(
+    chip("", "All music", inGame.length),
+    ...TYPE_ORDER.filter((id) => counts.get(id)).map((id) => chip(id, typeLabel(id), counts.get(id)))
+  );
+  if (setupType && (counts.get(setupType) || 0) < 2) {
+    setupType = "";
+    return renderSetupFilters();
+  }
+  renderSizes();
+}
+$("#setupGame").addEventListener("change", (e) => {
+  setupGame = e.target.value;
+  renderSetupFilters();
+});
+function renderSizes() {
+  const n = poolFor(current).length;
+  const label = filterLabel();
+  $("#setupPool").textContent = `${n.toLocaleString()} videos in the pool${label ? " · " + label : ""}`;
   const opts = sizeOptions(n);
   const pref = load("bracketeer.size", 16);
-  chosenSize = opts.includes(pref) ? pref : opts.filter((o) => o <= 16).pop() || opts[0];
+  chosenSize = opts.includes(pref) ? pref : opts.filter((o) => o <= pref).pop() || opts[0] || n;
   const box = $("#setupSizes");
   box.replaceChildren(
     ...opts.map((o) => {
       const rounds = Math.ceil(Math.log2(o));
       const isAll = o === n && (o & (o - 1)) !== 0;
-      const btn = el("button", { type: "button", class: "size-btn", role: "radio", "aria-checked": String(o === chosenSize) }, String(o), el("small", { text: isAll ? "all" : `${rounds} rounds` }));
+      const btn = el("button", { type: "button", class: "size-btn", role: "radio", "aria-checked": String(o === chosenSize) }, o.toLocaleString(), el("small", { text: isAll ? "all" : `${rounds} rounds` }));
       btn.addEventListener("click", () => {
         chosenSize = o;
         save("bracketeer.size", o);
@@ -332,17 +401,19 @@ function openSetup(b) {
       return btn;
     })
   );
+  $("#setupStart").disabled = n < 2;
   setupNote();
-  show("setup");
 }
 function setupNote() {
-  const n = current.items.length;
+  const n = poolFor(current).length;
   $("#setupNote").textContent =
-    chosenSize >= n
-      ? `Every video in the pool plays. You'll make ${n - 1} picks.`
-      : `${chosenSize} videos are drawn at random from all ${n}, so every run is different. You'll make ${chosenSize - 1} picks.`;
+    n < 2
+      ? "Not enough videos with these filters. Pick another game or type of music."
+      : chosenSize >= n
+        ? `Every video in the pool plays. You'll make ${n - 1} picks.`
+        : `${chosenSize.toLocaleString()} videos are drawn at random from all ${n.toLocaleString()}, so every run is different. You'll make ${(chosenSize - 1).toLocaleString()} picks.`;
 }
-$("#setupStart").addEventListener("click", () => startGame(current, chosenSize));
+$("#setupStart").addEventListener("click", () => startGame(current, chosenSize, poolFor(current), filterLabel()));
 $("#setupBrowse").addEventListener("click", () => openPreview(current));
 
 // ---------- preview / edit ----------
@@ -533,12 +604,12 @@ function derive(slots, picks) {
   return { matches, pending, champion: pending ? undefined : last[0] };
 }
 
-function startGame(b, size) {
+function startGame(b, size, pool = b.items, label = "") {
   current = b;
-  size = Math.min(size || b.items.length, b.items.length);
-  const items = shuffle(b.items).slice(0, size);
-  game = { items, size, slots: seed(items.length), picks: [] };
-  $("#playBracketTitle").textContent = b.title;
+  size = Math.min(size || pool.length, pool.length);
+  const items = shuffle(pool).slice(0, size);
+  game = { items, size, pool, label, slots: seed(items.length), picks: [] };
+  $("#playBracketTitle").textContent = label ? `${b.title} · ${label}` : b.title;
   show("play");
   renderMatch(true);
 }
@@ -657,7 +728,7 @@ function finish(d) {
   (s.items[champ.videoId] ||= { w: 0, p: 0, t: 0 }).t++;
   save(LS_STATS, stats);
 
-  $("#resultBracketTitle").textContent = b.title;
+  $("#resultBracketTitle").textContent = game.label ? `${b.title} · ${game.label}` : b.title;
   $("#champName").textContent = champ.name;
   $("#champDetail").textContent = champ.detail || "";
   const screen = $("#champScreen");
@@ -737,7 +808,7 @@ function selectTab(name) {
   $("#tab-ranking").hidden = name !== "ranking";
 }
 $$(".tab").forEach((t) => t.addEventListener("click", () => selectTab(t.dataset.tab)));
-$("#replayBtn").addEventListener("click", () => startGame(current, game.size));
+$("#replayBtn").addEventListener("click", () => startGame(current, game.size, game.pool, game.label));
 $("#editBtn").addEventListener("click", () => openPreview(current));
 $("#resultShareBtn").addEventListener("click", () => copyText(shareCode(current)));
 $("#newBtn").addEventListener("click", goHome);

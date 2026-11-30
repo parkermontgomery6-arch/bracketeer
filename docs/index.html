@@ -40,6 +40,16 @@
     .pool-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
     .pool-tools input { max-width: 360px; }
     @media (max-width: 600px) { .setup-thumbs { grid-template-columns: repeat(4, 1fr); } }
+    .setup-filters { display: grid; gap: 16px; width: min(860px, 100%); margin-top: 22px; text-align: left; background: var(--bg-2); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+    .filter-row { display: grid; gap: 8px; }
+    .filter-label { font: 600 .72rem var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+    .setup-filters select { max-width: 520px; color: var(--ink); }
+    .type-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .type-chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 99px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; font-weight: 600; font-size: .9rem; }
+    .type-chip:hover:not(:disabled) { border-color: var(--muted); }
+    .type-chip[aria-checked="true"] { border-color: var(--gold); background: var(--panel); box-shadow: inset 0 0 0 1px var(--gold); }
+    .type-chip:disabled { opacity: .4; cursor: not-allowed; }
+    .type-n { font: 600 .74rem var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
     .groups-wrap { margin-top: 36px; }
     .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
     .seg-btn { background: none; border: 0; padding: 8px 14px; cursor: pointer; color: var(--muted); font-weight: 700; }
@@ -125,6 +135,16 @@
         <h1 id="setupTitle"></h1>
         <p class="lede" id="setupTagline"></p>
         <div class="setup-thumbs" id="setupThumbs" aria-hidden="true"></div>
+        <div class="setup-filters" id="setupFilters" hidden>
+          <div class="filter-row" id="gameRow">
+            <label class="filter-label" for="setupGame">Game</label>
+            <select id="setupGame" class="dlg-input"></select>
+          </div>
+          <div class="filter-row" id="typeRow">
+            <span class="filter-label" id="typeLabel">Type of music</span>
+            <div class="type-chips" id="setupTypes" role="radiogroup" aria-labelledby="typeLabel"></div>
+          </div>
+        </div>
         <h2 class="setup-q">How many entrants?</h2>
         <div class="sizes" id="setupSizes" role="radiogroup" aria-label="Number of entrants"></div>
         <p class="hint" id="setupNote"></p>
