@@ -6,6 +6,44 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS_LIB = "bracketeer.library.v1";
 const LS_STATS = "bracketeer.stats.v1";
 const CATEGORIES = window.CATEGORIES || [];
+const VG_ID = "cat-video-game-osts";
+const MIN_GROUP = 6; // smallest series/game pool that gets its own bracket
+
+// The big soundtrack library loads separately so the page opens fast.
+// Format: { games: [{ g: game, s: series|null }], t: [[name, gameIndex, videoId, length], ...] }
+let GROUPS = []; // [{ id, title, kind: "series"|"game", items }]
+const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const vgReady = fetch("data/vgm.json")
+  .then((r) => (r.ok ? r.json() : Promise.reject()))
+  .then((d) => {
+    const all = [];
+    const bySeries = new Map();
+    const byGame = new Map();
+    for (const [name, gi, videoId, length] of d.t) {
+      const { g, s } = d.games[gi];
+      const it = { name, detail: g, videoId, length };
+      all.push(it);
+      if (!byGame.has(g)) byGame.set(g, []);
+      byGame.get(g).push(it);
+      if (s) {
+        if (!bySeries.has(s)) bySeries.set(s, []);
+        bySeries.get(s).push(it);
+      }
+    }
+    const vg = CATEGORIES.find((c) => c.id === VG_ID);
+    if (vg) {
+      vg.items = all;
+      vg.tagline = `${all.length.toLocaleString()} tracks from ${byGame.size.toLocaleString()} games`;
+    }
+    const mk = (kind, title, items) => ({ id: `cat-vg${kind[0]}-${slug(title)}`, kind, title, tagline: kind === "series" ? `Every ${title} soundtrack in the library` : `Soundtrack from ${title}`, items });
+    GROUPS = [
+      ...[...bySeries].filter(([, v]) => v.length >= MIN_GROUP).map(([t, v]) => mk("series", t, v)),
+      ...[...byGame].filter(([, v]) => v.length >= MIN_GROUP).map(([t, v]) => mk("game", t, v)),
+    ].sort((a, b) => b.items.length - a.items.length);
+    return true;
+  })
+  .catch(() => false);
+const allCategories = () => [...CATEGORIES, ...GROUPS];
 
 // ---------- storage (best effort) ----------
 function load(key, fallback) {
@@ -122,15 +160,29 @@ let current = null;
 let game = null;
 
 const isCategory = (b) => b.id.startsWith("cat-");
+function persistLibrary() {
+  save(LS_LIB, library.map((b) => (isCategory(b) && !b.edited ? { id: b.id, title: b.title, tagline: b.tagline, items: b.items.slice(0, 4), count: b.items.length, stub: true, updatedAt: b.updatedAt } : b)));
+}
 function saveBracket(b) {
   b.updatedAt = Date.now();
   const i = library.findIndex((x) => x.id === b.id);
   if (i >= 0) library[i] = b;
   else library.unshift(b);
-  save(LS_LIB, library);
+  persistLibrary();
+}
+// A stub from storage becomes the full built-in category (waiting for the library if needed).
+async function resolveBracket(b) {
+  if (!b.stub) return b;
+  await vgReady;
+  const cat = allCategories().find((c) => c.id === b.id);
+  return cat && cat.items.length ? structuredClone(cat) : b;
 }
 // Categories open as a copy so edits never change the built-in list.
-function openCategory(cat) {
+async function openCategory(cat) {
+  if (cat.id === VG_ID && !cat.items.length) {
+    toast("Loading the soundtrack library…");
+    if (!(await vgReady)) return toast("Couldn't load the soundtrack library. Check your connection and reload.");
+  }
   const saved = library.find((x) => x.id === cat.id);
   openSetup(saved && saved.edited ? saved : structuredClone(cat));
 }
@@ -150,7 +202,7 @@ function renderCategories() {
           { type: "button", class: "cat", onclick: () => openCategory(c) },
           thumbGrid(shuffle(c.items)),
           el("p", { class: "cat-title", text: c.title }),
-          el("p", { class: "cat-meta", text: `${c.items.length} videos · ${c.tagline}` })
+          el("p", { class: "cat-meta", text: c.items.length ? (c.id === VG_ID ? c.tagline : `${c.items.length} videos · ${c.tagline}`) : "Loading…" })
         )
       )
     )
@@ -178,7 +230,7 @@ function renderLibrary() {
       }
       library = library.filter((x) => x.id !== b.id);
       delete stats[b.id];
-      save(LS_LIB, library);
+      persistLibrary();
       save(LS_STATS, stats);
       renderLibrary();
     });
@@ -191,12 +243,12 @@ function renderLibrary() {
           "div",
           { class: "lib-body" },
           el("p", { class: "lib-title", text: b.title }),
-          el("p", { class: "lib-meta", text: `${b.items.length} videos · ${plays} play${plays === 1 ? "" : "s"}${champ ? " · last winner: " + champ : ""}` }),
+          el("p", { class: "lib-meta", text: `${(b.stub ? b.count : b.items.length).toLocaleString()} videos · ${plays} play${plays === 1 ? "" : "s"}${champ ? " · last winner: " + champ : ""}` }),
           el(
             "div",
             { class: "lib-actions" },
-            el("button", { class: "btn btn-go btn-sm", type: "button", text: "Play", onclick: () => openSetup(b) }),
-            el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Edit", onclick: () => openPreview(b) }),
+            el("button", { class: "btn btn-go btn-sm", type: "button", text: "Play", onclick: async () => openSetup(await resolveBracket(b)) }),
+            el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Edit", onclick: async () => openPreview(await resolveBracket(b)) }),
             del
           )
         )
@@ -695,12 +747,66 @@ function goHome() {
   renderLibrary();
 }
 
+// ---------- series & game browser ----------
+let groupKind = "all";
+let groupLimit = 48;
+function renderGroups() {
+  const q = $("#groupFilter").value.trim().toLowerCase();
+  const list = GROUPS.filter((g) => (groupKind === "all" || g.kind === groupKind) && (!q || g.title.toLowerCase().includes(q)));
+  const nSeries = GROUPS.filter((g) => g.kind === "series").length;
+  $("#groupsCount").textContent = `${nSeries} series · ${(GROUPS.length - nSeries).toLocaleString()} games`;
+  const shown = list.slice(0, q ? 200 : groupLimit);
+  $("#groups").replaceChildren(
+    ...(shown.length
+      ? shown.map((g) =>
+          el(
+            "li",
+            {},
+            el(
+              "button",
+              { type: "button", class: "grp", onclick: () => openCategory(g) },
+              el("img", { src: thumb(g.items[0].videoId), alt: "", loading: "lazy" }),
+              el("span", { class: "grp-body" }, el("span", { class: "grp-title", text: g.title }), el("span", { class: "grp-meta" }, el("span", { class: "kind-" + g.kind, text: g.kind === "series" ? "SERIES" : "GAME" }), ` · ${g.items.length} tracks`))
+            )
+          )
+        )
+      : [el("li", { class: "hint", text: "Nothing matches. Try a shorter word, or make your own bracket below." })])
+  );
+  $("#groupsMore").hidden = !!q || list.length <= shown.length;
+}
+$("#groupFilter").addEventListener("input", renderGroups);
+$("#groupsMore").addEventListener("click", () => {
+  groupLimit += 96;
+  renderGroups();
+});
+$$(".seg-btn").forEach((b) =>
+  b.addEventListener("click", () => {
+    groupKind = b.dataset.kind;
+    $$(".seg-btn").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
+    renderGroups();
+  })
+);
+
 // ---------- boot ----------
 // Unedited categories in "Your brackets" always use the latest built-in list.
-library = library.map((b) => {
-  const cat = isCategory(b) && !b.edited && CATEGORIES.find((c) => c.id === b.id);
-  return cat ? { ...structuredClone(cat), updatedAt: b.updatedAt } : b;
+function refreshSavedCategories() {
+  const cats = allCategories();
+  library = library.map((b) => {
+    const cat = isCategory(b) && !b.edited && cats.find((c) => c.id === b.id);
+    return cat && cat.items.length ? { ...structuredClone(cat), updatedAt: b.updatedAt } : b;
+  });
+  persistLibrary();
+}
+refreshSavedCategories();
+vgReady.then((ok) => {
+  if (!ok) {
+    $("#groups").replaceChildren(el("li", { class: "hint", text: "Couldn't load the soundtrack library. Reload the page to try again." }));
+    return;
+  }
+  refreshSavedCategories();
+  renderCategories();
+  renderGroups();
+  if (!$("#view-home").hidden) renderLibrary();
 });
-save(LS_LIB, library);
 renderCategories();
 renderLibrary();

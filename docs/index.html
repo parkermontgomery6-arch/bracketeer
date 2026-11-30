@@ -40,6 +40,18 @@
     .pool-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
     .pool-tools input { max-width: 360px; }
     @media (max-width: 600px) { .setup-thumbs { grid-template-columns: repeat(4, 1fr); } }
+    .groups-wrap { margin-top: 36px; }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+    .seg-btn { background: none; border: 0; padding: 8px 14px; cursor: pointer; color: var(--muted); font-weight: 700; }
+    .seg-btn[aria-checked="true"] { background: var(--panel); color: var(--ink); }
+    .groups { list-style: none; margin: 14px 0 12px; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+    .grp { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: center; width: 100%; text-align: left; background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; padding: 7px; cursor: pointer; min-width: 0; }
+    .grp:hover { border-color: var(--gold); }
+    .grp img { width: 64px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: #000; }
+    .grp-body { min-width: 0; }
+    .grp-title { display: block; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .grp-meta { display: block; color: var(--muted); font: 600 .74rem var(--font-mono); letter-spacing: .02em; }
+    .grp-meta .kind-series { color: var(--gold); }
   </style>
 </head>
 <body>
@@ -61,6 +73,24 @@
 
       <h2 class="section-title">Categories</h2>
       <ul class="cats" id="cats"></ul>
+
+      <section class="groups-wrap" aria-labelledby="groupsTitle">
+        <div class="panel-head">
+          <h2 id="groupsTitle">Video game brackets by series &amp; game</h2>
+          <span class="hint" id="groupsCount"></span>
+        </div>
+        <div class="pool-tools">
+          <label for="groupFilter" class="sr-only">Search series and games</label>
+          <input id="groupFilter" type="search" placeholder="Search a series or game, e.g. Zelda, Persona 5, Doom" class="dlg-input">
+          <div class="seg" role="radiogroup" aria-label="Show">
+            <button type="button" class="seg-btn" role="radio" aria-checked="true" data-kind="all">All</button>
+            <button type="button" class="seg-btn" role="radio" aria-checked="false" data-kind="series">Series</button>
+            <button type="button" class="seg-btn" role="radio" aria-checked="false" data-kind="game">Games</button>
+          </div>
+        </div>
+        <ul class="groups" id="groups"><li class="hint">Loading the soundtrack library…</li></ul>
+        <button class="btn btn-ghost btn-sm" type="button" id="groupsMore" hidden>Show more</button>
+      </section>
 
       <div class="home-cols">
         <section class="panel">
