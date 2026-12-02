@@ -15,7 +15,7 @@ let GROUPS = []; // [{ id, title, kind: "series"|"game", items }]
 const TYPE_LABELS = new Map();
 let TYPE_ORDER = [];
 const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const DATA_V = "20261201a";
+const DATA_V = "20261202a";
 const vgReady = fetch("data/vgm.json?v=" + DATA_V)
   .then((r) => (r.ok ? r.json() : Promise.reject()))
   .then((d) => {
@@ -52,7 +52,7 @@ const vgReady = fetch("data/vgm.json?v=" + DATA_V)
 // Playlist tabs: a whole YouTube playlist as one plain bracket (no type/game filters).
 const PLAYLISTS = [
   { id: "cat-pl-best-vgm", tab: "playlist", tabLabel: "Best Video Game Music", title: "Best Video Game Music", tagline: "Every playable track from the “Best Video Game Music” YouTube playlist (2,221 tracks)", file: "data/playlist-best-vgm.json", noFilters: true, items: [] },
-  { id: "cat-pl-siivagunner", tab: "siivagunner", tabLabel: "SiIvaGunner", title: "SiIvaGunner", tagline: "High-quality rips from the SiIvaGunner channel with 8,000+ views", file: "data/siivagunner.json", noFilters: true, items: [] },
+  { id: "cat-pl-siivagunner", tab: "siivagunner", tabLabel: "SiIvaGunner", title: "SiIvaGunner", tagline: "Every SiIvaGunner rip with 8,000+ views (28,340 videos)", file: "data/siivagunner.json", noFilters: true, items: [] },
 ];
 function loadPlaylist(pl) {
   pl.ready ||= fetch(pl.file + "?v=" + DATA_V)
