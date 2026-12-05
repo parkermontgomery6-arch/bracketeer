@@ -15,7 +15,7 @@ let GROUPS = []; // [{ id, title, kind: "series"|"game", items }]
 const TYPE_LABELS = new Map();
 let TYPE_ORDER = [];
 const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const DATA_V = "20261202a";
+const DATA_V = "20261205a";
 const vgReady = fetch("data/vgm.json?v=" + DATA_V)
   .then((r) => (r.ok ? r.json() : Promise.reject()))
   .then((d) => {
@@ -451,9 +451,10 @@ function renderSizes() {
   const box = $("#setupSizes");
   box.replaceChildren(
     ...opts.map((o) => {
-      const rounds = Math.ceil(Math.log2(o));
+      // rounds = matchups in the opening round: half the videos (64 videos -> 32 rounds)
+      const rounds = Math.floor(o / 2);
       const isAll = o === n && (o & (o - 1)) !== 0;
-      const btn = el("button", { type: "button", class: "size-btn", role: "radio", "aria-checked": String(o === chosenSize) }, o.toLocaleString(), el("small", { text: isAll ? "all" : `${rounds} rounds` }));
+      const btn = el("button", { type: "button", class: "size-btn", role: "radio", "aria-checked": String(o === chosenSize) }, o.toLocaleString(), el("small", { text: `${isAll ? "all · " : ""}${rounds.toLocaleString()} ${rounds === 1 ? "round" : "rounds"}` }));
       btn.addEventListener("click", () => {
         chosenSize = o;
         save("bracketeer.size", o);
