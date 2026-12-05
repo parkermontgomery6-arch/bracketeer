@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
-  <link rel="stylesheet" href="style.css?v=20261205a">
+  <link rel="stylesheet" href="style.css?v=20261205c">
   <style>
     .cats { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
     .cat { display: grid; gap: 10px; width: 100%; text-align: left; cursor: pointer; background: var(--bg-2); border: 1px solid var(--line); border-radius: 16px; padding: 10px; transition: border-color .15s, transform .15s; }
@@ -69,7 +69,7 @@
     .grp-meta .kind-series { color: var(--gold); }
   </style>
 </head>
-<body>
+<body data-view="home">
   <header class="topbar">
     <button class="brand" id="homeBtn" type="button" aria-label="Back to home">
       <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
@@ -132,6 +132,15 @@
             <button class="btn-link" type="button" id="importOpen">Import a share code</button>
           </div>
           <ul class="library" id="library"></ul>
+          <details class="hidden-box" id="hiddenBox" hidden>
+            <summary>Removed videos (<span id="hiddenCount">0</span>)</summary>
+            <p class="hint">Videos you removed during a bracket. They're hidden in every list on this browser. Copy the list and send it to have them taken out of the app for good.</p>
+            <div class="hidden-actions">
+              <button class="btn btn-ghost btn-sm" type="button" id="hiddenCopy">Copy list</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="hiddenClear">Restore all</button>
+            </div>
+            <ul class="hidden-list" id="hiddenList"></ul>
+          </details>
           <p class="empty" id="libraryEmpty">Brackets you make, and categories you've played, show up here with your play count and last winner.</p>
         </section>
       </div>
@@ -204,6 +213,7 @@
 
       <div class="arena" id="arena">
         <article class="corner corner-red" id="cornerA">
+          <button class="remove-btn" type="button" data-remove="0" title="Hide this video from every bracket">Remove from list</button>
           <div class="screen" data-side="0"></div>
           <div class="corner-info">
             <h3 class="c-name"></h3>
@@ -213,6 +223,7 @@
         </article>
         <div class="vs" aria-hidden="true">VS</div>
         <article class="corner corner-blue" id="cornerB">
+          <button class="remove-btn" type="button" data-remove="1" title="Hide this video from every bracket">Remove from list</button>
           <div class="screen" data-side="1"></div>
           <div class="corner-info">
             <h3 class="c-name"></h3>
@@ -286,8 +297,14 @@
     </form>
   </dialog>
 
+  <div class="mix-bar" id="mixBar" hidden>
+    <span class="mix-names" id="mixNames"></span>
+    <button class="btn btn-go btn-sm" type="button" id="mixGo">Use these for a bracket</button>
+    <button class="btn btn-ghost btn-sm" type="button" id="mixClear">Clear</button>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script src="categories.js?v=20261205a"></script>
-  <script src="app.js?v=20261205a"></script>
+  <script src="categories.js?v=20261205c"></script>
+  <script src="app.js?v=20261205c"></script>
 </body>
 </html>

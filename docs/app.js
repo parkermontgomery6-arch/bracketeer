@@ -5,6 +5,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
 const LS_LIB = "bracketeer.library.v1";
 const LS_STATS = "bracketeer.stats.v1";
+const LS_HIDDEN = "bracketeer.hidden.v1";
 const CATEGORIES = window.CATEGORIES || [];
 const VG_ID = "cat-video-game-osts";
 const MIN_GROUP = 6; // smallest series/game pool that gets its own bracket
@@ -15,7 +16,7 @@ let GROUPS = []; // [{ id, title, kind: "series"|"game", items }]
 const TYPE_LABELS = new Map();
 let TYPE_ORDER = [];
 const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const DATA_V = "20261205a";
+const DATA_V = "20261205c";
 const vgReady = fetch("data/vgm.json?v=" + DATA_V)
   .then((r) => (r.ok ? r.json() : Promise.reject()))
   .then((d) => {
@@ -109,14 +110,22 @@ function shuffle(a) {
   }
   return a;
 }
-function toast(msg) {
+function toast(msg, action) {
   const t = $("#toast");
-  t.textContent = msg;
+  t.replaceChildren(msg);
+  if (action) {
+    const b = el("button", { type: "button", class: "toast-btn" }, action.label);
+    b.addEventListener("click", () => {
+      t.hidden = true;
+      action.run();
+    });
+    t.append(b);
+  }
   t.hidden = false;
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => (t.hidden = true), 2600);
+  toast._t = setTimeout(() => (t.hidden = true), action ? 6000 : 2600);
 }
-async function copyText(text) {
+async function copyText(text, done = "Share code copied") {
   try {
     await navigator.clipboard.writeText(text);
   } catch {
@@ -126,7 +135,7 @@ async function copyText(text) {
     document.execCommand("copy");
     ta.remove();
   }
-  toast("Share code copied");
+  toast(done);
 }
 const b64enc = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 const b64dec = (s) => new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
@@ -176,6 +185,7 @@ async function lookup(videoId) {
 let currentTab = "home";
 function show(view, mode = "push") {
   $$(".view").forEach((v) => (v.hidden = v.id !== "view-" + view));
+  document.body.dataset.view = view; // the combine bar only shows on the home page
   window.scrollTo({ top: 0 });
   if (view !== "play") stopAllVideos();
   if (mode === "none") return;
@@ -199,7 +209,10 @@ window.addEventListener("popstate", (e) => {
     const b = saved && (saved.edited || !isCategory(saved)) ? saved : cat ? structuredClone({ ...cat, ready: undefined }) : saved;
     if (b) return resolveBracket(b).then((full) => (st.view === "setup" ? openSetup(full, "none") : openPreview(full, "none")));
   }
-  if (st.view === "setup" && current) return show("setup", "none");
+  if (st.view === "setup" && current) {
+    renderSetupFilters(); // counts may have changed (e.g. a video was removed)
+    return show("setup", "none");
+  }
   if (st.view === "preview" && current) {
     renderPreviewGrid();
     return show("preview", "none");
@@ -216,6 +229,13 @@ window.addEventListener("popstate", (e) => {
 
 // ---------- state ----------
 let library = load(LS_LIB, []);
+// videos you removed from your lists: videoId -> { name, detail, at }
+let hidden = load(LS_HIDDEN, {});
+const isHidden = (id) => Object.prototype.hasOwnProperty.call(hidden, id);
+function saveHidden() {
+  save(LS_HIDDEN, hidden);
+  renderHidden();
+}
 let stats = load(LS_STATS, {});
 let current = null;
 let game = null;
@@ -374,7 +394,7 @@ function sizeOptions(n) {
 }
 const typeLabel = (id) => (TYPE_LABELS.get(id) || "Other");
 function poolFor(b, game = setupGame, type = setupType) {
-  return b.items.filter((it) => (!game || it.detail === game) && (!type || it.type === type));
+  return b.items.filter((it) => !isHidden(it.videoId) && (!game || it.detail === game) && (!type || it.type === type));
 }
 function filterLabel() {
   return [setupGame, setupType && typeLabel(setupType)].filter(Boolean).join(" · ");
@@ -669,6 +689,7 @@ function derive(slots, picks) {
 
 function startGame(b, size, pool = b.items, label = "") {
   current = b;
+  pool = pool.filter((it) => !isHidden(it.videoId));
   size = Math.min(size || pool.length, pool.length);
   const items = shuffle(pool).slice(0, size);
   game = { items, size, pool, label, slots: seed(items.length), picks: [] };
@@ -845,6 +866,98 @@ function stopAllVideos() {
   $$(".screen iframe").forEach((f) => f.remove());
 }
 
+// ---------- remove a video that doesn't fit ----------
+function removeFromMatch(side) {
+  const d = derive(game.slots, game.picks);
+  if (!d.pending) return;
+  const idx = side === 0 ? d.pending.a : d.pending.b;
+  const it = game.items[idx];
+  hidden[it.videoId] = { name: it.name, detail: it.detail || "", at: Date.now() };
+  saveHidden();
+  // swap in a fresh video from the same pool so the bracket keeps its size
+  const inBracket = new Set(game.items.map((x) => x.videoId));
+  const spare = game.pool.filter((x) => !inBracket.has(x.videoId) && !isHidden(x.videoId));
+  if (spare.length) {
+    game.items[idx] = spare[Math.floor(Math.random() * spare.length)];
+    renderMatch(false);
+  } else {
+    // nothing left to swap in: the other video moves on
+    game.picks.push(side === 0 ? d.pending.b : d.pending.a);
+    renderMatch(true);
+  }
+  toast(`Removed “${it.name}” from your lists`, {
+    label: "Undo",
+    run: () => {
+      delete hidden[it.videoId];
+      saveHidden();
+      toast("Restored. It can show up in brackets again.");
+    },
+  });
+}
+$$(".remove-btn").forEach((btn) =>
+  btn.addEventListener("click", () => {
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = "1";
+      btn.textContent = "Click again to remove";
+      clearTimeout(btn._t);
+      btn._t = setTimeout(() => {
+        delete btn.dataset.armed;
+        btn.textContent = "Remove from list";
+      }, 3000);
+      return;
+    }
+    clearTimeout(btn._t);
+    delete btn.dataset.armed;
+    btn.textContent = "Remove from list";
+    removeFromMatch(Number(btn.dataset.remove));
+  })
+);
+
+// list of removed videos on the home page
+function renderHidden() {
+  const box = $("#hiddenBox");
+  if (!box) return;
+  const ids = Object.keys(hidden).sort((a, b) => hidden[b].at - hidden[a].at);
+  box.hidden = ids.length === 0;
+  $("#hiddenCount").textContent = ids.length.toLocaleString();
+  $("#hiddenList").replaceChildren(
+    ...ids.map((id) => {
+      const h = hidden[id];
+      const restore = el("button", { type: "button", class: "btn btn-ghost btn-sm" }, "Restore");
+      restore.addEventListener("click", () => {
+        delete hidden[id];
+        saveHidden();
+      });
+      return el(
+        "li",
+        { class: "hidden-row" },
+        el("img", { src: thumb(id), alt: "", loading: "lazy" }),
+        el("span", { class: "hidden-text" }, el("strong", { text: h.name }), el("small", { text: h.detail || "" })),
+        el("a", { href: watchUrl(id), target: "_blank", rel: "noopener", class: "btn-link", text: "YouTube ↗" }),
+        restore
+      );
+    })
+  );
+}
+$("#hiddenCopy").addEventListener("click", () => {
+  const lines = Object.entries(hidden).map(([id, h]) => `${h.name}${h.detail ? " — " + h.detail : ""} | https://youtu.be/${id}`);
+  copyText(lines.join("\n"), "Removed list copied");
+});
+$("#hiddenClear").addEventListener("click", (e) => {
+  const b = e.currentTarget;
+  if (!b.dataset.armed) {
+    b.dataset.armed = "1";
+    b.textContent = "Click again to restore all";
+    setTimeout(() => {
+      delete b.dataset.armed;
+      b.textContent = "Restore all";
+    }, 3000);
+    return;
+  }
+  hidden = {};
+  saveHidden();
+});
+
 let picking = false;
 function pick(side) {
   if (picking || $("#view-play").hidden) return;
@@ -1014,6 +1127,40 @@ const tabFromHash = () => PLAYLISTS.find((pl) => "#" + pl.tab === location.hash)
 // ---------- series & game browser ----------
 let groupKind = "all";
 let groupLimit = 48;
+const mixPicks = new Map(); // group id -> group
+function renderMixBar() {
+  const bar = $("#mixBar");
+  const picks = [...mixPicks.values()];
+  bar.hidden = picks.length === 0;
+  document.body.classList.toggle("has-mix", picks.length > 0);
+  if (!picks.length) return;
+  const n = new Set(picks.flatMap((g) => g.items.map((it) => it.videoId))).size;
+  $("#mixNames").textContent = `${picks.map((g) => g.title).join(" + ")} · ${n.toLocaleString()} tracks`;
+  $("#mixGo").disabled = picks.length < 2;
+  $("#mixGo").textContent = picks.length < 2 ? "Pick one more" : `Use these ${picks.length} for a bracket`;
+}
+function toggleMix(g) {
+  if (mixPicks.has(g.id)) mixPicks.delete(g.id);
+  else mixPicks.set(g.id, g);
+  renderGroups();
+  renderMixBar();
+}
+$("#mixClear").addEventListener("click", () => {
+  mixPicks.clear();
+  renderGroups();
+  renderMixBar();
+});
+$("#mixGo").addEventListener("click", () => {
+  const picks = [...mixPicks.values()];
+  if (picks.length < 2) return;
+  const seen = new Set();
+  const items = [];
+  for (const g of picks) for (const it of g.items) if (!seen.has(it.videoId)) (seen.add(it.videoId), items.push(it));
+  const title = picks.length <= 3 ? picks.map((g) => g.title).join(" + ") : `${picks.slice(0, 2).map((g) => g.title).join(" + ")} + ${picks.length - 2} more`;
+  const id = "mix-" + picks.map((g) => g.id).sort().join("~");
+  openSetup({ id, title, tagline: `Combined bracket: ${picks.map((g) => g.title).join(", ")}`, items: structuredClone(items) });
+});
+
 function renderGroups() {
   const q = $("#groupFilter").value.trim().toLowerCase();
   const list = GROUPS.filter((g) => (groupKind === "all" || g.kind === groupKind) && (!q || g.title.toLowerCase().includes(q)));
@@ -1025,13 +1172,14 @@ function renderGroups() {
       ? shown.map((g) =>
           el(
             "li",
-            {},
+            { class: "grp-li" + (mixPicks.has(g.id) ? " picked" : "") },
             el(
               "button",
               { type: "button", class: "grp", onclick: () => openCategory(g) },
               el("img", { src: thumb(g.items[0].videoId), alt: "", loading: "lazy" }),
               el("span", { class: "grp-body" }, el("span", { class: "grp-title", text: g.title }), el("span", { class: "grp-meta" }, el("span", { class: "kind-" + g.kind, text: g.kind === "series" ? "SERIES" : "GAME" }), ` · ${g.items.length} tracks`))
-            )
+            ),
+            el("button", { type: "button", class: "grp-pick", "aria-pressed": String(mixPicks.has(g.id)), "aria-label": (mixPicks.has(g.id) ? "Unselect " : "Select ") + g.title, title: "Combine with others", onclick: () => toggleMix(g) }, mixPicks.has(g.id) ? "✓" : "+")
           )
         )
       : [el("li", { class: "hint", text: "Nothing matches. Try a shorter word, or make your own bracket below." })])
@@ -1074,6 +1222,7 @@ vgReady.then((ok) => {
 });
 renderCategories();
 renderLibrary();
+renderHidden();
 try {
   history.replaceState({ view: "home", tab: "home" }, "", location.pathname + location.hash);
 } catch {}
