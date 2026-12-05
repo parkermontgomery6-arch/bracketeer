@@ -13,17 +13,18 @@ const MIN_GROUP = 6; // smallest series/game pool that gets its own bracket
 // The big soundtrack library loads separately so the page opens fast.
 // Format: { games: [{ g: game, s: series|null }], t: [[name, gameIndex, videoId, length], ...] }
 let GROUPS = []; // [{ id, title, kind: "series"|"game", items }]
-const TYPE_LABELS = new Map();
-let TYPE_ORDER = [];
+// music types: soundtrack types come from data/vgm.json; anime ones are fixed
+const TYPE_LABELS = new Map([["anime-op", "Openings"], ["anime-ed", "Endings"]]);
+let TYPE_ORDER = ["anime-op", "anime-ed"];
 const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const DATA_V = "20261205c";
+const DATA_V = "20261205e";
 const vgReady = fetch("data/vgm.json?v=" + DATA_V)
   .then((r) => (r.ok ? r.json() : Promise.reject()))
   .then((d) => {
     const all = [];
     const bySeries = new Map();
     const byGame = new Map();
-    TYPE_ORDER = (d.types || []).map((x) => x.id);
+    TYPE_ORDER = [...(d.types || []).map((x) => x.id), "anime-op", "anime-ed"];
     for (const x of d.types || []) TYPE_LABELS.set(x.id, x.label);
     for (const [name, gi, videoId, length, ti] of d.t) {
       const { g, s } = d.games[gi];
@@ -421,12 +422,13 @@ function renderSetupFilters() {
   const showGames = games.size > 1 || (setupGame && games.size >= 1);
   $("#setupFilters").hidden = !hasTypes && !showGames;
 
-  // game picker
+  // game picker ("Show" for anime)
   $("#gameRow").hidden = !showGames;
+  $('label[for="setupGame"]').textContent = b.groupLabel || "Game";
   const sel = $("#setupGame");
   const total = [...games.values()].reduce((a, c) => a + c, 0);
   sel.replaceChildren(
-    el("option", { value: "" }, `All ${games.size.toLocaleString()} games (${total.toLocaleString()})`),
+    el("option", { value: "" }, `All ${games.size.toLocaleString()} ${b.groupLabel === "Show" ? "shows" : "games"} (${total.toLocaleString()})`),
     ...[...games]
       .sort((a, c) => a[0].localeCompare(c[0]))
       .map(([g, n]) => el("option", { value: g }, `${g} (${n})`))
